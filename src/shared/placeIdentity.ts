@@ -57,3 +57,23 @@ export const placeKeyFromUrl = (url: string): string | undefined => {
     return undefined
   }
 }
+
+export const sanitizeGoogleMapsSourceUrl = (url: string): string => {
+  try {
+    const parsed = new URL(url)
+    parsed.username = ''
+    parsed.password = ''
+    parsed.hash = ''
+
+    const cid = parsed.searchParams.get('cid')
+    parsed.search = ''
+    if (cid && /^\d+$/.test(cid)) {
+      parsed.searchParams.set('cid', cid)
+    }
+
+    parsed.pathname = parsed.pathname.replace(/\/@-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?,[^/]+(?=\/|$)/, '')
+    return parsed.toString()
+  } catch {
+    return url
+  }
+}

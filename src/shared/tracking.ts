@@ -1,6 +1,12 @@
 import { browser, hasBrowserLocalStorage } from './browserApi'
-import type { PopupCandidate, PopupMatch, PopupMatchResponse } from './popup'
+import { MAX_REMOVED_REVIEW_COUNT } from './parsing'
+import type { PopupCandidate, PopupMatch, PopupMatchConfidence, PopupMatchPlace, PopupMatchResponse } from './popup'
+import { STAR_VALUES } from './settings'
 import type { EstimateResult, RemovedReviewRange, StarBreakdown } from './types'
+
+const MAX_REVIEW_COUNT = 10_000_000
+const MAX_MATCH_CANDIDATES = 20
+const VALID_MATCH_CONFIDENCES = new Set<PopupMatchConfidence>(['exact', 'high', 'low', 'none'])
 
 export const TRACKING_ENABLED_BY_DEFAULT = true
 
@@ -201,25 +207,150 @@ export const buildObservationPayload = ({
   schemaVersion: 1,
 })
 
+const INVALID_POPUP_MATCH: PopupMatch = {
+  confidence: 'none',
+  reason: '',
+  place: null,
+}
+
+const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const isFiniteInRange = (value: unknown, min: number, max: number): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
+
+const sanitizeOptionalString = (value: unknown, maxLength: number): string | null =>
+  typeof value === 'string' ? value.trim().slice(0, maxLength) : null
+
+const sanitizeStarBreakdown = (raw: unknown): PopupMatchPlace['starBreakdown'] => {
+  if (!isPlainRecord(raw)) {
+    return null
+  }
+
+  const breakdown = {} as StarBreakdown
+  for (const star of STAR_VALUES) {
+    const count = raw[String(star)]
+    if (!isFiniteInRange(count, 0, MAX_REVIEW_COUNT)) {
+      return null
+    }
+    breakdown[star] = Math.trunc(count)
+  }
+
+  return breakdown
+}
+
+const sanitizePopupMatchPlace = (
+  raw: unknown,
+): { place: PopupMatchPlace | null; invalidReason?: string } => {
+  if (raw === null || raw === undefined) {
+    return { place: null }
+  }
+
+  if (!isPlainRecord(raw)) {
+    return { place: null, invalidReason: 'invalid_place' }
+  }
+
+  if (
+    !isFiniteInRange(raw.rating, 0, 5) ||
+    !isFiniteInRange(raw.displayedRating, 0, 5) ||
+    !isFiniteInRange(raw.reviewCount, 0, MAX_REVIEW_COUNT)
+  ) {
+    return { place: null, invalidReason: 'invalid_place_metrics' }
+  }
+
+  let removedRange: PopupMatchPlace['removedRange'] = null
+  if (raw.removedRange !== null && raw.removedRange !== undefined) {
+    if (!isPlainRecord(raw.removedRange)) {
+      return { place: null, invalidReason: 'invalid_removed_range' }
+    }
+
+    const rawMin = raw.removedRange.min
+    const rawMax = raw.removedRange.max
+    if (
+      !isFiniteInRange(rawMin, 0, MAX_REMOVED_REVIEW_COUNT) ||
+      !isFiniteInRange(rawMax, 0, MAX_REMOVED_REVIEW_COUNT) ||
+      Math.trunc(rawMin) > Math.trunc(rawMax)
+    ) {
+      return { place: null, invalidReason: 'invalid_removed_range' }
+    }
+
+    removedRange = {
+      min: Math.trunc(rawMin),
+      max: Math.trunc(rawMax),
+      isOpenEnded: raw.removedRange.isOpenEnded === true,
+    }
+  }
+
+  const starBreakdown =
+    raw.starBreakdown === null || raw.starBreakdown === undefined
+      ? null
+      : sanitizeStarBreakdown(raw.starBreakdown)
+
+  return {
+    place: {
+      name: sanitizeOptionalString(raw.name, 500),
+      sourceUrl: typeof raw.sourceUrl === 'string' ? raw.sourceUrl.slice(0, 2_000) : '',
+      lastObservedAt: sanitizeOptionalString(raw.lastObservedAt, 64),
+      rating: raw.rating,
+      displayedRating: raw.displayedRating,
+      reviewCount: Math.trunc(raw.reviewCount),
+      removedRange,
+      starBreakdown,
+    },
+  }
+}
+
+export const sanitizePopupMatch = (raw: unknown): PopupMatch => {
+  if (!isPlainRecord(raw)) {
+    return INVALID_POPUP_MATCH
+  }
+
+  const confidence = raw.confidence
+  if (typeof confidence !== 'string' || !VALID_MATCH_CONFIDENCES.has(confidence as PopupMatchConfidence)) {
+    return INVALID_POPUP_MATCH
+  }
+
+  const reason = typeof raw.reason === 'string' ? raw.reason.slice(0, 200) : ''
+  const { place, invalidReason } = sanitizePopupMatchPlace(raw.place)
+
+  if (invalidReason) {
+    return {
+      confidence: 'none',
+      reason: invalidReason,
+      place: null,
+    }
+  }
+
+  return {
+    confidence: confidence as PopupMatchConfidence,
+    reason,
+    place,
+  }
+}
+
 export const fetchPlaceMatches = async (candidates: PopupCandidate[]): Promise<PopupMatch[] | null> => {
   if (candidates.length === 0) {
     return []
   }
 
+  const boundedCandidates = candidates.slice(0, MAX_MATCH_CANDIDATES)
+
   try {
     const response = await fetch(MATCH_ENDPOINT, {
       body: JSON.stringify({
-        candidates: candidates.map((candidate) => ({
+        candidates: boundedCandidates.map((candidate) => ({
           name: candidate.name,
           reviewCount: candidate.reviewCount,
           businessCategory: candidate.businessCategory,
           cid: candidate.cid,
         })),
       }),
+      credentials: 'omit',
       headers: {
         'content-type': 'application/json',
       },
       method: 'POST',
+      referrerPolicy: 'no-referrer',
     })
 
     if (!response.ok) {
@@ -228,7 +359,7 @@ export const fetchPlaceMatches = async (candidates: PopupCandidate[]): Promise<P
     }
 
     const data = (await response.json()) as PopupMatchResponse
-    return Array.isArray(data.matches) ? data.matches : null
+    return Array.isArray(data.matches) ? data.matches.map((entry) => sanitizePopupMatch(entry)) : null
   } catch (error) {
     logTracking('Place match request error', error)
     return null
@@ -252,11 +383,13 @@ export const postObservation = async (payload: ObservationPayload): Promise<Post
 
   const response = await fetch(TRACKING_ENDPOINT, {
     body: JSON.stringify(payload),
+    credentials: 'omit',
     headers: {
       'content-type': 'application/json',
     },
     keepalive: true,
     method: 'POST',
+    referrerPolicy: 'no-referrer',
   })
 
   let retryable = false

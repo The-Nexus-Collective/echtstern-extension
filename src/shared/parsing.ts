@@ -27,9 +27,32 @@ const WORD_NUMBERS: Record<string, number> = {
 }
 
 const OPEN_ENDED_MAX = 300
+export const MAX_REMOVED_REVIEW_COUNT = 500
 
 type RemovedReviewRangeParseOptions = {
   requireReason?: boolean
+}
+
+const normalizeRemovedRange = (
+  min: number,
+  max: number,
+  label: string,
+  isOpenEnded?: boolean,
+): RemovedReviewRange | null => {
+  if (!Number.isFinite(min) || !Number.isFinite(max)) {
+    return null
+  }
+
+  const normalizedMin = Math.trunc(min)
+  const normalizedMax = Math.trunc(max)
+
+  if (normalizedMin < 0 || normalizedMin > normalizedMax || normalizedMax > MAX_REMOVED_REVIEW_COUNT) {
+    return null
+  }
+
+  return isOpenEnded
+    ? { min: normalizedMin, max: normalizedMax, label, isOpenEnded: true }
+    : { min: normalizedMin, max: normalizedMax, label }
 }
 
 export const parseRating = (text: string | null | undefined): number | null => {
@@ -90,18 +113,17 @@ export const parseRemovedReviewRange = (
   const overMatch = lower.match(/(?:^|[\s([{])(over|more than|mehr als|über)\s+(\d+)|(?:^|[\s([{])(\d+)\s*\+/)
   if (overMatch) {
     const threshold = Number.parseInt(overMatch[2] ?? overMatch[3], 10)
-    const min = threshold + 1
-    return {
-      min,
-      max: OPEN_ENDED_MAX,
-      label: normalized,
-      isOpenEnded: true,
+    if (!Number.isFinite(threshold) || threshold < 0 || threshold >= MAX_REMOVED_REVIEW_COUNT) {
+      return null
     }
+    const min = threshold + 1
+    const max = Math.min(MAX_REMOVED_REVIEW_COUNT, Math.max(OPEN_ENDED_MAX, min))
+    return normalizeRemovedRange(min, max, normalized, true)
   }
 
   const singleMatch = lower.match(/\b(one|eine|ein|1)\s+(review|bewertung|rezension)/)
   if (singleMatch) {
-    return { min: 1, max: 1, label: normalized }
+    return normalizeRemovedRange(1, 1, normalized)
   }
 
   const wordRangeMatch = lower.match(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eine|ein|zwei|drei|vier|fünf|fuenf|sechs|sieben|acht|neun|zehn|\d+)\s+(?:to|bis)\s+(one|two|three|four|five|six|seven|eight|nine|ten|eine|ein|zwei|drei|vier|fünf|fuenf|sechs|sieben|acht|neun|zehn|\d+)/)
@@ -109,23 +131,23 @@ export const parseRemovedReviewRange = (
     const min = wordOrNumber(wordRangeMatch[1])
     const max = wordOrNumber(wordRangeMatch[2])
     if (min !== null && max !== null) {
-      return { min, max, label: normalized }
+      return normalizeRemovedRange(min, max, normalized)
     }
   }
 
   const numericRangeMatch = lower.match(/(\d+)\s*(?:bis|to|-|–)\s*(\d+)/)
   if (numericRangeMatch) {
-    return {
-      min: Number.parseInt(numericRangeMatch[1], 10),
-      max: Number.parseInt(numericRangeMatch[2], 10),
-      label: normalized,
-    }
+    return normalizeRemovedRange(
+      Number.parseInt(numericRangeMatch[1], 10),
+      Number.parseInt(numericRangeMatch[2], 10),
+      normalized,
+    )
   }
 
   const numericSingleMatch = lower.match(/\b(\d+)\s+(?:bewertungen|rezensionen|reviews?)\b/)
   if (numericSingleMatch) {
     const value = Number.parseInt(numericSingleMatch[1], 10)
-    return { min: value, max: value, label: normalized }
+    return normalizeRemovedRange(value, value, normalized)
   }
 
   return null

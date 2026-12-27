@@ -37,7 +37,8 @@ import {
   REMOVED_NOTICE_TEXT_PATTERN,
   REVIEW_COUNT_TEXT_PATTERN,
 } from './selectors'
-import { extractGoogleMapsCid, placeKeyFromUrl } from '../shared/placeIdentity'
+import { extractGoogleMapsCid, placeKeyFromUrl, sanitizeGoogleMapsSourceUrl } from '../shared/placeIdentity'
+import { extractRemovedNoticeText } from '../shared/removedNotice'
 import { isReviewsContext } from '../shared/reviewsContext'
 import {
   decidePopupRender,
@@ -81,10 +82,10 @@ const POPUP_OPEN_REVIEWS_POLL_MS = 200
 const POPUP_OPEN_REVIEWS_MAX_ATTEMPTS = 40
 const POPUP_OPEN_REVIEWS_STABLE_TICKS = 3
 const REVIEWS_TAB_LABEL_PATTERN = /(rezensionen|reviews)/i
-const POPUP_SEARCH_ICON_SVG =
-  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>'
-const POPUP_INFO_ICON_SVG =
-  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>'
+const POPUP_SEARCH_ICON_PATH =
+  'M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z'
+const POPUP_INFO_ICON_PATH =
+  'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z'
 
 type PreparedObservation = {
   hasRemovedRange: boolean
@@ -544,25 +545,8 @@ const findReviewCountText = (): string | null => {
   return candidates.map((candidate) => candidate.textContent?.trim() ?? '').find((text) => REVIEW_COUNT_TEXT_PATTERN.test(text) && parseReviewCount(text) !== null) ?? null
 }
 
-const findRemovedNoticeText = (): string | null => {
-  for (const selector of GOOGLE_MAPS_SELECTORS.removedNoticeCandidates) {
-    const element = document.querySelector<HTMLElement>(selector)
-    const text = element?.textContent?.trim()
-    if (parseRemovedReviewRange(text) !== null) {
-      return text ?? null
-    }
-
-    if (parseRemovedReviewRangeFromTrustedText(text) !== null) {
-      const surroundingText = element?.closest('div')?.parentElement?.textContent?.trim() ?? text
-      return surroundingText || text || null
-    }
-  }
-
-  const candidates = Array.from(document.querySelectorAll<HTMLElement>('[role="main"] div, [role="main"] span, div, span'))
-  return candidates
-    .map((candidate) => candidate.textContent?.trim() ?? '')
-    .find((text) => REMOVED_NOTICE_TEXT_PATTERN.test(text) && parseRemovedReviewRange(text) !== null) ?? null
-}
+const findRemovedNoticeText = (): string | null =>
+  extractRemovedNoticeText(document, GOOGLE_MAPS_SELECTORS, REMOVED_NOTICE_TEXT_PATTERN)
 
 const findStarBreakdown = (): StarBreakdown | undefined => {
   const breakdown = emptyStarBreakdown()
@@ -612,7 +596,7 @@ const cloneAyRuiSpacer = (template: HTMLElement | null, id: string): HTMLElement
   fallback.className = 'AyRUI'
   fallback.setAttribute('aria-hidden', 'true')
   fallback.style.height = '16px'
-  fallback.innerHTML = '&nbsp;'
+  fallback.textContent = '\u00a0'
   fallback.id = id
   return fallback
 }
@@ -1053,31 +1037,41 @@ const findPlaceIdentity = (): PlaceIdentity | undefined => {
   return name ? { key: name, name } : undefined
 }
 
-const findCoordinatesFromUrl = (): { latitude: number; longitude: number } | undefined => {
+const parseUrlCoordinates = (
+  latitudeText: string | undefined,
+  longitudeText: string | undefined,
+): { latitude: number; longitude: number } | undefined => {
+  const latitude = Number(latitudeText)
+  const longitude = Number(longitudeText)
+
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    return undefined
+  }
+
+  return { latitude, longitude }
+}
+
+const findPlaceCoordinatesFromUrl = (): { latitude: number; longitude: number } | undefined => {
   try {
-    const parseCoordinates = (latitudeText: string | undefined, longitudeText: string | undefined) => {
-      const latitude = Number(latitudeText)
-      const longitude = Number(longitudeText)
-
-      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
-        return undefined
-      }
-
-      return { latitude, longitude }
-    }
-
     const placeCoordinateMatches = Array.from(
       location.href.matchAll(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/g),
     )
     const placeCoordinateMatch = placeCoordinateMatches[placeCoordinateMatches.length - 1]
-    const placeCoordinates = parseCoordinates(placeCoordinateMatch?.[1], placeCoordinateMatch?.[2])
+    return parseUrlCoordinates(placeCoordinateMatch?.[1], placeCoordinateMatch?.[2])
+  } catch {
+    return undefined
+  }
+}
 
+const findCoordinatesFromUrl = (): { latitude: number; longitude: number } | undefined => {
+  try {
+    const placeCoordinates = findPlaceCoordinatesFromUrl()
     if (placeCoordinates) {
       return placeCoordinates
     }
 
     const viewportMatch = location.href.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),/)
-    return parseCoordinates(viewportMatch?.[1], viewportMatch?.[2])
+    return parseUrlCoordinates(viewportMatch?.[1], viewportMatch?.[2])
   } catch {
     return undefined
   }
@@ -1667,7 +1661,7 @@ const persistLatestResult = async (result: EstimateResult) => {
 
   const payload: StoredLatestEstimate = {
     placeName: findPlaceName(),
-    sourceUrl: location.href,
+    sourceUrl: sanitizeGoogleMapsSourceUrl(location.href),
     calculatedAt: new Date().toISOString(),
     result,
   }
@@ -1687,7 +1681,7 @@ const persistOutsideGermanyContext = async () => {
 
   const payload: StoredLatestContext = {
     placeName: findPlaceName(),
-    sourceUrl: location.href,
+    sourceUrl: sanitizeGoogleMapsSourceUrl(location.href),
     calculatedAt: new Date().toISOString(),
     status: 'outsideGermany',
   }
@@ -1765,7 +1759,7 @@ const prepareObservation = async (
     return null
   }
 
-  const coordinates = findCoordinatesFromUrl()
+  const coordinates = findPlaceCoordinatesFromUrl()
   const businessCategory = rememberBusinessCategory(placeIdentity.key)
   const { websiteUrl, websiteChecked } = rememberWebsiteUrl(placeIdentity.key)
 
@@ -1776,7 +1770,7 @@ const prepareObservation = async (
     businessCategory,
     websiteUrl,
     websiteChecked,
-    sourceUrl: location.href,
+    sourceUrl: sanitizeGoogleMapsSourceUrl(location.href),
     latitude: coordinates?.latitude,
     longitude: coordinates?.longitude,
     locale,
@@ -2061,10 +2055,23 @@ const buildPopupStars = (rating: number): HTMLElement => {
   return wrapper
 }
 
-const buildPopupIcon = (svg: string, className: string): HTMLElement => {
+const SVG_NS = 'http://www.w3.org/2000/svg'
+
+const buildPopupIcon = (pathD: string, className: string): HTMLElement => {
   const icon = document.createElement('span')
   icon.className = className
-  icon.innerHTML = svg
+
+  const svg = document.createElementNS(SVG_NS, 'svg')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  svg.setAttribute('aria-hidden', 'true')
+  svg.setAttribute('focusable', 'false')
+
+  const path = document.createElementNS(SVG_NS, 'path')
+  path.setAttribute('fill', 'currentColor')
+  path.setAttribute('d', pathD)
+
+  svg.append(path)
+  icon.append(svg)
   return icon
 }
 
@@ -2122,7 +2129,7 @@ const buildEchtsternBadgeElement = (
     const text = document.createElement('span')
     text.className = 'ec-popup-cta-text'
     text.textContent = popupCopy.cta
-    badge.append(text, buildPopupIcon(POPUP_SEARCH_ICON_SVG, 'ec-popup-action'))
+    badge.append(text, buildPopupIcon(POPUP_SEARCH_ICON_PATH, 'ec-popup-action'))
   } else {
     badge.dataset.variant = 'value'
     const ariaLabel = popupCopy.valueAriaLabel(ratingText)
@@ -2137,12 +2144,12 @@ const buildEchtsternBadgeElement = (
     brand.className = 'ec-popup-brand'
     brand.textContent = popupCopy.brand
 
-    const info = buildPopupIcon(POPUP_INFO_ICON_SVG, 'ec-popup-info')
+    const info = buildPopupIcon(POPUP_INFO_ICON_PATH, 'ec-popup-info')
     info.setAttribute('role', 'img')
     info.setAttribute('aria-label', infoText)
     info.title = infoText
 
-    const action = buildPopupIcon(POPUP_SEARCH_ICON_SVG, 'ec-popup-action')
+    const action = buildPopupIcon(POPUP_SEARCH_ICON_PATH, 'ec-popup-action')
     action.setAttribute('role', 'img')
     action.setAttribute('aria-label', popupCopy.openReviewsLabel)
     action.title = popupCopy.openReviewsLabel
@@ -2301,6 +2308,15 @@ const renderSidebarBadge = (
   })
 }
 
+const clearPopupAndSidebarBadges = () => {
+  popupMatchCache.clear()
+  cidMatchCache.clear()
+  withObserverPaused(() => {
+    document.getElementById(SIDEBAR_BADGE_ID)?.remove()
+    document.querySelectorAll(`.${POPUP_BADGE_CLASS}`).forEach((element) => element.remove())
+  })
+}
+
 const scanSidebarOverview = async () => {
   let extraction: SidebarOverviewExtraction | null
   try {
@@ -2315,8 +2331,6 @@ const scanSidebarOverview = async () => {
     return
   }
 
-  injectStyles()
-
   let settings: Awaited<ReturnType<typeof loadSettings>>
   try {
     settings = await loadSettings()
@@ -2324,6 +2338,18 @@ const scanSidebarOverview = async () => {
     logUnexpectedExtensionError('Settings load failed', error)
     return
   }
+
+  if (!settings.shareAnonymousStats) {
+    clearPopupAndSidebarBadges()
+    return
+  }
+
+  if (isOutsideGermanyBounds(findCoordinatesFromUrl())) {
+    withObserverPaused(() => document.getElementById(SIDEBAR_BADGE_ID)?.remove())
+    return
+  }
+
+  injectStyles()
 
   const locale = resolveLocaleSetting(settings.locale)
   const copy = getMessages(locale)
@@ -2368,8 +2394,6 @@ const scanResults = async () => {
     return
   }
 
-  injectStyles()
-
   let settings: Awaited<ReturnType<typeof loadSettings>>
   try {
     settings = await loadSettings()
@@ -2377,6 +2401,17 @@ const scanResults = async () => {
     logUnexpectedExtensionError('Settings load failed', error)
     return
   }
+
+  if (!settings.shareAnonymousStats) {
+    clearPopupAndSidebarBadges()
+    return
+  }
+
+  if (isOutsideGermanyBounds(findCoordinatesFromUrl())) {
+    return
+  }
+
+  injectStyles()
 
   const locale = resolveLocaleSetting(settings.locale)
   const copy = getMessages(locale)
@@ -2430,8 +2465,6 @@ const scanPopups = async () => {
     return
   }
 
-  injectStyles()
-
   let settings: Awaited<ReturnType<typeof loadSettings>>
   try {
     settings = await loadSettings()
@@ -2439,6 +2472,17 @@ const scanPopups = async () => {
     logUnexpectedExtensionError('Settings load failed', error)
     return
   }
+
+  if (!settings.shareAnonymousStats) {
+    clearPopupAndSidebarBadges()
+    return
+  }
+
+  if (isOutsideGermanyBounds(findCoordinatesFromUrl())) {
+    return
+  }
+
+  injectStyles()
 
   const locale = resolveLocaleSetting(settings.locale)
   const copy = getMessages(locale)
@@ -2688,8 +2732,13 @@ window.setInterval(handlePotentialUrlChange, 750)
 if (browser?.storage?.onChanged) {
   browser.storage.onChanged.addListener((changes, areaName) => {
     if (areaName === 'sync' && changes[SETTINGS_STORAGE_KEY]) {
+      const nextValue = changes[SETTINGS_STORAGE_KEY].newValue as { shareAnonymousStats?: boolean } | undefined
+      if (nextValue?.shareAnonymousStats === false) {
+        clearPopupAndSidebarBadges()
+      }
       latestSignature = ''
       scheduleScan()
+      schedulePopupScan()
     }
   })
 }
