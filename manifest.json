@@ -25,23 +25,25 @@
   },
   "permissions": ["storage"],
   "host_permissions": [
-    "https://google.com/maps*",
-    "https://www.google.com/maps*",
-    "https://*.google.com/maps*",
-    "https://google.de/maps*",
-    "https://www.google.de/maps*",
-    "https://*.google.de/maps*",
     "https://echtstern.de/*"
   ],
   "content_scripts": [
     {
       "matches": [
-        "https://google.com/maps*",
-        "https://www.google.com/maps*",
-        "https://*.google.com/maps*",
-        "https://google.de/maps*",
-        "https://www.google.de/maps*",
-        "https://*.google.de/maps*"
+        "https://google.com/maps",
+        "https://google.com/maps/*",
+        "https://google.com/maps?*",
+        "https://www.google.com/maps",
+        "https://www.google.com/maps/*",
+        "https://www.google.com/maps?*",
+        "https://maps.google.com/*",
+        "https://google.de/maps",
+        "https://google.de/maps/*",
+        "https://google.de/maps?*",
+        "https://www.google.de/maps",
+        "https://www.google.de/maps/*",
+        "https://www.google.de/maps?*",
+        "https://maps.google.de/*"
       ],
       "js": ["assets/content.js"],
       "run_at": "document_idle"

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { extractGoogleMapsCid, placeKeyFromUrl } from './placeIdentity'
+import { extractGoogleMapsCid, placeKeyFromUrl, sanitizeGoogleMapsSourceUrl } from './placeIdentity'
 
 const CID_URL = 'https://www.google.com/maps?cid=7577283683645403420'
 const PLACE_URL =
@@ -39,5 +39,26 @@ describe('placeIdentity', () => {
   it('returns undefined for non-place URLs', () => {
     expect(placeKeyFromUrl('https://www.google.com/maps/contrib/123/reviews')).toBeUndefined()
     expect(extractGoogleMapsCid('https://www.google.com/maps/search/restaurants')).toBeUndefined()
+  })
+})
+
+describe('sanitizeGoogleMapsSourceUrl', () => {
+  it('strips tracking params, authuser, fragments, and viewport coordinates while keeping /maps/place/data', () => {
+    const raw =
+      'https://www.google.com/maps/place/TAVO+SOULFOOD/@50.0837507,8.2411974,17z/data=!3m1!4b1!4m6!3m5!1s0x47bdbd1082b240df:0x6927eb5d360c311c!8m2!3d50.0837507!4d8.2411974?authuser=2&hl=de&ved=123&entry=ttu#fragment'
+
+    expect(sanitizeGoogleMapsSourceUrl(raw)).toBe(
+      'https://www.google.com/maps/place/TAVO+SOULFOOD/data=!3m1!4b1!4m6!3m5!1s0x47bdbd1082b240df:0x6927eb5d360c311c!8m2!3d50.0837507!4d8.2411974',
+    )
+  })
+
+  it('preserves numeric cid query param while stripping all others', () => {
+    const raw = 'https://www.google.com/maps?cid=7577283683645403420&authuser=1&ved=abc#hash'
+    expect(sanitizeGoogleMapsSourceUrl(raw)).toBe('https://www.google.com/maps?cid=7577283683645403420')
+  })
+
+  it('drops non-numeric cid query params', () => {
+    const raw = 'https://www.google.com/maps?cid=not-a-number&hl=en'
+    expect(sanitizeGoogleMapsSourceUrl(raw)).toBe('https://www.google.com/maps')
   })
 })

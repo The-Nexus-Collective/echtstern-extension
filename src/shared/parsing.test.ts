@@ -81,4 +81,16 @@ describe('parsing', () => {
 
     expect(ratingFromStarBreakdown(breakdown)).toBeCloseTo(4.5761, 4)
   })
+
+  it('rejects out-of-bounds and inverted removed review ranges', () => {
+    expect(parseRemovedReviewRange('1000000 reviews removed due to defamation complaints.')).toBeNull()
+    expect(
+      parseRemovedReviewRange('50000 bis 50000 Bewertungen aufgrund von Beschwerden wegen Diffamierung entfernt.'),
+    ).toBeNull()
+    expect(parseRemovedReviewRange('Over 100000 reviews removed due to defamation complaints.')).toBeNull()
+    expect(
+      parseRemovedReviewRange('50 bis 10 Bewertungen aufgrund von Beschwerden wegen Diffamierung entfernt.'),
+    ).toBeNull()
+    expect(parseRemovedReviewRange('2025-2024 reviews removed due to defamation complaints.')).toBeNull()
+  })
 })

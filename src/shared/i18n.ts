@@ -167,7 +167,7 @@ export const messages = {
       inlineDisplaySaved: 'Anzeige gespeichert.',
       anonymousStatsTitle: 'Anonyme Beobachtungsdaten',
       anonymousStatsHelp:
-        'ECHTSTERN kann öffentlich sichtbare Bewertungsdaten an echtstern.de senden, um aggregierte Entwicklungen über Zeit auszuwerten. Es werden keine Review-Texte, Google-Kontodaten oder Browser-Historie übertragen.',
+        'ECHTSTERN kann öffentlich sichtbare Bewertungsdaten an echtstern.de senden, um aggregierte Entwicklungen über Zeit auszuwerten, und gespeicherte ECHTSTERN-Werte für Orte in Google Maps abrufen. Es werden keine Review-Texte, Google-Kontodaten oder Browser-Historie außerhalb von Google Maps übertragen. Wenn deaktiviert, werden weder Beobachtungsdaten gesendet noch ECHTSTERN-Treffer von echtstern.de abgerufen.',
       anonymousStatsShare: 'Anonyme Beobachtungsdaten teilen',
       anonymousStatsSaved: 'Statistik-Einstellung gespeichert.',
     },
@@ -310,7 +310,7 @@ export const messages = {
       inlineDisplaySaved: 'Display preference saved.',
       anonymousStatsTitle: 'Anonymous observation data',
       anonymousStatsHelp:
-        'ECHTSTERN can send publicly visible rating data to echtstern.de to analyze aggregated changes over time. It does not send review texts, Google account data, or browser history.',
+        'ECHTSTERN can send publicly visible rating data to echtstern.de to analyze aggregated changes over time and fetch stored ECHTSTERN estimates for places in Google Maps. It does not send review texts, Google account data, or browser history outside Google Maps. When turned off, no observation data is sent and no place matches are fetched from echtstern.de.',
       anonymousStatsShare: 'Share anonymous observation data',
       anonymousStatsSaved: 'Statistics preference saved.',
     },

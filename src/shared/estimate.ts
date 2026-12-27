@@ -1,7 +1,9 @@
+import { MAX_REMOVED_REVIEW_COUNT } from './parsing'
 import { DEFAULT_DEFAMATION_QUOTA_PERCENT, STAR_VALUES, areWeightsValid } from './settings'
 import type { EstimateResult, HistogramBin, PlaceReviewData, StarBreakdown, StarValue, StarWeights } from './types'
 
 export const DEFAULT_SIMULATION_COUNT = 10_000
+export const MAX_SIMULATION_COUNT = 50_000
 export const DEFAULT_HISTOGRAM_BINS = 18
 
 type EstimateOptions = {
@@ -134,17 +136,38 @@ export const calculateEstimate = (
     throw new Error('Die Gewichtung muss in Summe 100% ergeben.')
   }
 
-  const simulationCount = options.simulationCount ?? DEFAULT_SIMULATION_COUNT
+  const rawRating = Number.isFinite(data.rating) ? Math.min(5, Math.max(0, data.rating)) : 0
+  const rawDisplayedRating = Number.isFinite(data.displayedRating)
+    ? Math.min(5, Math.max(0, data.displayedRating))
+    : rawRating
+  const reviewCount = Number.isFinite(data.reviewCount) ? Math.max(0, Math.trunc(data.reviewCount)) : 0
+
+  const rawMin = Number.isFinite(data.removedRange.min) ? Math.trunc(data.removedRange.min) : 0
+  const rawMax = Number.isFinite(data.removedRange.max) ? Math.trunc(data.removedRange.max) : rawMin
+  const sanitizedMin = Math.min(MAX_REMOVED_REVIEW_COUNT, Math.max(0, rawMin))
+  const sanitizedMax = Math.min(MAX_REMOVED_REVIEW_COUNT, Math.max(sanitizedMin, rawMax))
+  const sanitizedRemovedRange = {
+    ...data.removedRange,
+    min: sanitizedMin,
+    max: sanitizedMax,
+  }
+
+  const requestedSimulations = options.simulationCount ?? DEFAULT_SIMULATION_COUNT
+  const simulationCount = Number.isFinite(requestedSimulations)
+    ? Math.min(MAX_SIMULATION_COUNT, Math.max(1, Math.trunc(requestedSimulations)))
+    : DEFAULT_SIMULATION_COUNT
   const histogramBins = options.histogramBins ?? DEFAULT_HISTOGRAM_BINS
   const random = options.random ?? Math.random
   const defamationQuotaPercent = options.defamationQuotaPercent ?? DEFAULT_DEFAMATION_QUOTA_PERCENT
-  const assumedTrueDefamationCount = Math.round(data.reviewCount * (defamationQuotaPercent / 100))
+  const assumedTrueDefamationCount = Math.round(reviewCount * (defamationQuotaPercent / 100))
+  const adjustedMin = Math.min(MAX_REMOVED_REVIEW_COUNT, Math.max(0, sanitizedMin - assumedTrueDefamationCount))
+  const adjustedMax = Math.min(MAX_REMOVED_REVIEW_COUNT, Math.max(adjustedMin, sanitizedMax - assumedTrueDefamationCount))
   const adjustedRemovedRange = {
-    ...data.removedRange,
-    min: Math.max(0, data.removedRange.min - assumedTrueDefamationCount),
-    max: Math.max(0, data.removedRange.max - assumedTrueDefamationCount),
+    ...sanitizedRemovedRange,
+    min: adjustedMin,
+    max: adjustedMax,
   }
-  const currentStars = data.rating * data.reviewCount
+  const currentStars = rawRating * reviewCount
   const values: number[] = []
   const estimatedAddedStarBreakdown = emptyBreakdown()
   let addedReviewCountTotal = 0
@@ -160,16 +183,17 @@ export const calculateEstimate = (
       estimatedAddedStarBreakdown[star] += 1 / simulationCount
     }
 
-    values.push((currentStars + removedStars) / (data.reviewCount + removedCount))
+    const denominator = reviewCount + removedCount
+    values.push(denominator > 0 ? (currentStars + removedStars) / denominator : rawRating)
   }
 
   const sorted = values.toSorted((a, b) => a - b)
 
   return {
-    originalRating: data.rating,
-    displayedRating: data.displayedRating,
-    reviewCount: data.reviewCount,
-    removedRange: data.removedRange,
+    originalRating: rawRating,
+    displayedRating: rawDisplayedRating,
+    reviewCount,
+    removedRange: sanitizedRemovedRange,
     adjustedRemovedRange,
     assumedTrueDefamationCount,
     defamationQuotaPercent,
@@ -182,7 +206,7 @@ export const calculateEstimate = (
     intervalHigh: quantile(sorted, 0.95),
     histogram: buildHistogram(values, histogramBins),
     simulationCount,
-    smallSampleWarning: data.reviewCount < 20,
-    openEndedRangeNote: Boolean(data.removedRange.isOpenEnded),
+    smallSampleWarning: reviewCount < 20,
+    openEndedRangeNote: Boolean(sanitizedRemovedRange.isOpenEnded),
   }
 }

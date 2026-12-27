@@ -143,4 +143,55 @@ describe('calculateEstimate', () => {
     expect(result.displayedRating).toBe(4.8)
     expect(result.median).toBe(4.76)
   })
+
+  it('clamps oversized and inverted removed ranges without hanging', () => {
+    const oversized = calculateEstimate(
+      {
+        rating: 4.5,
+        displayedRating: 4.5,
+        reviewCount: 100,
+        removedRange: { min: 1_000_000, max: 2_000_000, label: 'huge' },
+      },
+      DEFAULT_WEIGHTS,
+      { simulationCount: 25, random: seededRandom(), defamationQuotaPercent: 0 },
+    )
+
+    expect(oversized.removedRange.min).toBe(500)
+    expect(oversized.removedRange.max).toBe(500)
+    expect(Number.isFinite(oversized.median)).toBe(true)
+    expect(oversized.median).toBeGreaterThanOrEqual(0)
+    expect(oversized.median).toBeLessThanOrEqual(5)
+
+    const inverted = calculateEstimate(
+      {
+        rating: 4.2,
+        displayedRating: 4.2,
+        reviewCount: 50,
+        removedRange: { min: 50, max: 10, label: 'inverted' },
+      },
+      DEFAULT_WEIGHTS,
+      { simulationCount: 25, random: seededRandom(), defamationQuotaPercent: 0 },
+    )
+
+    expect(inverted.removedRange.min).toBe(50)
+    expect(inverted.removedRange.max).toBe(50)
+    expect(Number.isFinite(inverted.median)).toBe(true)
+  })
+
+  it('handles zero reviewCount and zero removedRange without returning NaN', () => {
+    const result = calculateEstimate(
+      {
+        rating: 4.0,
+        displayedRating: 4.0,
+        reviewCount: 0,
+        removedRange: { min: 0, max: 0, label: 'zero' },
+      },
+      DEFAULT_WEIGHTS,
+      { simulationCount: 10, random: seededRandom(), defamationQuotaPercent: 0 },
+    )
+
+    expect(result.median).toBe(4.0)
+    expect(result.intervalLow).toBe(4.0)
+    expect(result.intervalHigh).toBe(4.0)
+  })
 })

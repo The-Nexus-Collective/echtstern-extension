@@ -29,19 +29,29 @@ unrechtmäßig oder tatsächlich diffamierend war.
 
 Die Berechnung läuft lokal im Browser. Standardmäßig kann die Erweiterung
 anonyme, ortsbezogene Beobachtungsdaten an
-`https://echtstern.de/api/observations` senden. Das hilft dabei, öffentlich
-sichtbare Bewertungsänderungen über Zeit aggregiert zu analysieren. Die Freigabe
-kann jederzeit im Popup unter `Einstellungen` -> `Anonyme Beobachtungsdaten`
-deaktiviert werden.
+`https://echtstern.de/api/observations` senden und gespeicherte
+ECHTSTERN-Treffer für Orte in Google Maps über
+`https://echtstern.de/api/place-matches` abrufen. Das hilft dabei, öffentlich
+sichtbare Bewertungsänderungen über Zeit aggregiert zu analysieren und
+Bekannte ECHTSTERN-Werte direkt in der Übersicht anzuzeigen. Die Freigabe kann
+jederzeit im Popup unter `Einstellungen` -> `Anonyme Beobachtungsdaten`
+deaktiviert werden; bei Deaktivierung werden weder Beobachtungsdaten gesendet
+noch Orts-Treffer von `echtstern.de` abgerufen.
 
 Die Erweiterung kann senden:
 
 - Google-Maps-Ortsschlüssel und Ortsname.
-- Die Google-Maps-URL des betrachteten Ortes.
+- Googles sichtbare Geschäftskategorie für den Ort, wenn erkannt.
+- Sichtbare Unternehmens-Website (`websiteUrl`) bzw. ob ein leeres Website-Feld
+  geprüft wurde (`websiteChecked`).
+- Die bereinigte Google-Maps-URL des betrachteten Ortes (Query-Parameter außer
+  `cid`, URL-Fragmente und Viewport-Koordinaten `/@lat,lng,zoom` werden vor dem
+  Versand entfernt).
 - Sichtbare Google-Bewertung und sichtbare Bewertungsanzahl.
 - Sichtbare 1/2/3/4/5-Sterneverteilung, wenn erkannt.
 - Googles sichtbare Spanne entfernter Bewertungen, wenn vorhanden.
-- Latitude und Longitude aus der aktuellen Google-Maps-URL, wenn verfügbar.
+- Explizite Orts-Koordinaten (`latitude` und `longitude` aus dem `!3d...!4d...`
+  Orts-Segment der Google-Maps-URL, wenn verfügbar — keine Viewport-Koordinaten).
 - Spracheinstellung.
 - Eine zufällig erzeugte anonyme Installations-ID zur Deduplizierung.
 
@@ -142,11 +152,12 @@ public/icons/     Extension-Icons
 
 ## Berechtigungen
 
-ECHTSTERN benötigt Zugriff auf Google-Maps-Seiten, um öffentlich sichtbare
-Bewertungsinformationen im Rezensionen-Tab zu lesen und das ECHTSTERN-UI direkt
-in Google Maps einzublenden. Außerdem benötigt die Erweiterung Zugriff auf
-`https://echtstern.de/*`, um anonyme Beobachtungsdaten zu senden, wenn die
-Freigabe aktiviert ist.
+ECHTSTERN benötigt über `content_scripts` Zugriff auf Google-Maps-Seiten, um
+öffentlich sichtbare Bewertungsinformationen im Rezensionen-Tab zu lesen und
+das ECHTSTERN-UI direkt in Google Maps einzublenden. Darüber hinaus benötigt
+die Erweiterung nur `host_permissions` für `https://echtstern.de/*`, um anonyme
+Beobachtungsdaten zu senden und Orts-Treffer abzurufen, wenn die Freigabe
+aktiviert ist.
 
 ## Lizenz
 
@@ -189,20 +200,29 @@ individual review was lawful, unlawful, or actually defamatory.
 
 The calculation runs locally in the browser. By default, the extension can send
 anonymous place-level observation data to
-`https://echtstern.de/api/observations`. This is used to analyze publicly visible
-rating changes in aggregate over time. Users can turn this off at any time in
-the popup under `Settings` -> `Anonymous observation data`.
+`https://echtstern.de/api/observations` and fetch stored ECHTSTERN estimates for
+places on Google Maps from `https://echtstern.de/api/place-matches`. This is
+used to analyze publicly visible rating changes in aggregate over time and show
+known ECHTSTERN estimates directly on place previews. Users can turn this off at
+any time in the popup under `Settings` -> `Anonymous observation data`; when
+disabled, the extension neither sends observations nor fetches place matches from
+`echtstern.de`.
 
 The extension can send:
 
 - Google Maps place key and place name.
 - Google's visible business category for the place, when detected.
-- The Google Maps URL for the observed place.
+- Visible business website URL (`websiteUrl`) and whether the overview website
+  slot was checked (`websiteChecked`).
+- The sanitized Google Maps URL for the observed place (query parameters other
+  than `cid`, URL fragments, and viewport `/@lat,lng,zoom` segments are stripped
+  before sending).
 - Visible Google rating and visible review count.
 - Visible 1/2/3/4/5-star distribution, when detected.
 - Google's visible removed-review range, when available.
-- Latitude and longitude extracted from the current Google Maps URL, when
-  available.
+- Explicit place coordinates (`latitude` and `longitude` extracted from the
+  `!3d...!4d...` place segment of the Google Maps URL when available — never
+  viewport coordinates).
 - Locale.
 - A random anonymous install ID used for deduplication.
 
@@ -303,10 +323,11 @@ public/icons/     Extension icons
 
 ## Permissions
 
-ECHTSTERN requests access to Google Maps pages to read publicly visible rating
-information in the reviews tab and inject the ECHTSTERN UI into Google Maps. It
-also requests access to `https://echtstern.de/*` to send anonymous observation
-data when sharing is enabled.
+ECHTSTERN uses `content_scripts` access on Google Maps pages to read publicly
+visible rating information in the reviews tab and inject the ECHTSTERN UI into
+Google Maps. It only requests `host_permissions` for `https://echtstern.de/*`
+to send anonymous observation data and fetch place matches when sharing is
+enabled.
 
 ## License
 
